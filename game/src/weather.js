@@ -7,6 +7,10 @@ export function applyWind(state, region, log) {
   const p = state.player;
   const here = region.grid[p.y][p.x];
   if (!tileProps(here).wind) return;
+  // Gusts pulse on alternate turns: a cloak-less climber can still
+  // cross a lane westward by leaning in on the calm turn, so wind
+  // lanes price movement instead of soft-locking pockets.
+  if (state.turn % 2 === 1) return;
   if (p.gear.has("cloak")) {
     log.push({ kind: "windCloak" });
     return;
@@ -22,6 +26,8 @@ export function applyWind(state, region, log) {
 export function applyAltitude(state, region, log) {
   const p = state.player;
   if (region.def.altitude >= 7) {
+    if (state.vow === "wind") return;
+    if (state.keepsake === "boots" && state.turn % 2 === 0) return;
     p.breath = Math.max(0, p.breath - 1);
     if (p.breath === 0) {
       p.stamina = Math.max(0, p.stamina - 1);

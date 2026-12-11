@@ -72,7 +72,7 @@ export function terrainTacticalNote(glyph) {
   if (p.ice) return "ice: slides without crampons; shoves travel far";
   if (p.scree) return "scree: tiring to cross; shoves tumble +1 tile";
   if (p.chasm) return "chasm: a fall deals 6; cross at rope anchors";
-  if (p.wind) return "wind lane: gusts push you east at turn's end";
+  if (p.wind) return "wind lane: gusts push you east on alternate turns; cross on the calm turn";
   if (p.water) return "meltwater: wading costs stamina";
   if (p.cover) return "cover: blocks bolts and charges";
   return "";

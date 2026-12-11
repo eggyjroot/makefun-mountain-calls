@@ -5,7 +5,9 @@
 import { VIEW, COLORS, BIOME_PALETTES, ZOOM_LEVELS } from "./config.js";
 import { TILE, tileProps } from "./tiles.js";
 import { ENEMY_DEFS, foeGlyph } from "./enemies.js";
-import { threatenedTiles } from "./intents.js";
+import { threatenedTiles, wardedBy } from "./intents.js";
+import { lightLevel, heardFoes } from "./fov.js";
+import { objectiveTarget } from "./compass.js";
 import { MAP_W, MAP_H } from "./procgen.js";
 
 export function makeRenderer(canvas) {
@@ -56,7 +58,7 @@ function drawTopBar(r, state) {
   ctx.fillText(state.returning ? "▼ RETURN" : "▲ THE CLIMB", 1145, 29);
 }
 
-function cameraFor(r, state) {
+export function cameraFor(r, state) {
   const zoom = ZOOM_LEVELS[r.zoomIdx];
   const cols = Math.floor(920 / zoom.cell);
   const rows = Math.floor(600 / zoom.cell);
@@ -100,11 +102,20 @@ function drawMap(r, state) {
         ctx.fillStyle = COLORS.threat;
         ctx.fillRect(px, py, cam.cell, cam.cell);
       }
-      if (region.changedTiles && region.changedTiles.has(key)) {
-        ctx.fillStyle = "rgba(255,209,102,0.18)";
+      if (region.changedTiles && region.changedTiles.has(key) && visible) {
+        // Sparse marker: a faint gold wash only — the bold ◆ below carries
+        // the signal, so a changed pass reads as terrain, not a highlight.
+        ctx.fillStyle = "rgba(255,209,102,0.13)";
         ctx.fillRect(px, py, cam.cell, cam.cell);
       }
       let color = pal.floorGlyph;
+      if (visible) {
+        const lv = lightLevel(state, region, x, y);
+        if (lv < 0.85) {
+          ctx.fillStyle = `rgba(4,6,12,${(0.85 - lv).toFixed(2)})`;
+          ctx.fillRect(px, py, cam.cell, cam.cell);
+        }
+      }
       if (glyph === TILE.WALL) color = pal.wall;
       else if (glyph === TILE.TREE) color = "#5da86a";
       else if (glyph === TILE.ICE) color = "#9fe8ff";
@@ -117,28 +128,97 @@ function drawMap(r, state) {
       else if (props.relic || props.curse || props.lair) color = "#ff6b6b";
       else if (props.waystone) color = "#4fe3c1";
       else if (props.home) color = "#8fe388";
+      else if (props.shrine) color = "#ffd166";
       else if (props.anchor) color = "#ffb454";
-      if (!visible) color = COLORS.seenDim;
+      if (!visible) color = dimColor(pal.wall);
       ctx.fillStyle = color;
       const ch = glyph === TILE.FLOOR ? "·" : glyph;
       ctx.fillText(ch, px + 3, py + cam.cell / 2 + 1);
       if (region.changedTiles && region.changedTiles.has(key) && visible) {
         ctx.fillStyle = COLORS.gold;
-        ctx.font = "10px monospace";
-        ctx.fillText("◆", px + cam.cell - 9, py + 7);
+        ctx.font = "bold 15px monospace";
+        ctx.fillText("◆", px + cam.cell - 11, py + 10);
         ctx.font = `${cam.font}px monospace`;
       }
     }
   }
   drawItems(r, state, region, cam, ox, oy);
+  drawHeard(r, state, region, cam, ox, oy);
   drawFoes(r, state, region, cam, ox, oy);
+  drawObjectiveArrow(r, state, cam, ox, oy);
   drawPlayer(r, state, cam, ox, oy);
+  drawThreatChip(r, state, region, cam, ox, oy);
   drawFx(r, state, cam, ox, oy);
   drawSnow(r, state, cam, ox, oy);
 }
 
 function cellXY(cam, ox, oy, x, y) {
   return { px: ox + (x - cam.camX) * cam.cell, py: oy + (y - cam.camY) * cam.cell };
+}
+
+
+function dimColor(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.floor(((n >> 16) & 255) * 0.42);
+  const g = Math.floor(((n >> 8) & 255) * 0.42);
+  const b = Math.floor((n & 255) * 0.5);
+  return `rgb(${r},${g},${b})`;
+}
+
+function drawHeard(r, state, region, cam, ox, oy) {
+  const { ctx } = r;
+  ctx.font = `bold ${cam.font}px monospace`;
+  for (const h of heardFoes(state, region)) {
+    if (!region.seen.has(`${h.foe.x},${h.foe.y}`)) continue;
+    const { px, py } = cellXY(cam, ox, oy, h.foe.x, h.foe.y);
+    if (px < ox || py < oy || px > ox + cam.cols * cam.cell || py > oy + cam.rows * cam.cell) continue;
+    ctx.fillStyle = "rgba(199,146,234,0.85)";
+    ctx.fillText("?", px + 4, py + cam.cell / 2 + 1);
+  }
+}
+
+function drawObjectiveArrow(r, state, cam, ox, oy) {
+  const target = objectiveTarget(state);
+  if (!target) return;
+  const inView = target.x >= cam.camX && target.x < cam.camX + cam.cols && target.y >= cam.camY && target.y < cam.camY + cam.rows;
+  if (inView) return;
+  const { ctx } = r;
+  const cx = Math.max(cam.camX, Math.min(cam.camX + cam.cols - 1, target.x));
+  const cy = Math.max(cam.camY, Math.min(cam.camY + cam.rows - 1, target.y));
+  const { px, py } = cellXY(cam, ox, oy, cx, cy);
+  const dx = Math.sign(target.x - state.player.x);
+  const dy = Math.sign(target.y - state.player.y);
+  const arrow = { "1,0": "\u2192", "-1,0": "\u2190", "0,1": "\u2193", "0,-1": "\u2191", "1,1": "\u2198", "1,-1": "\u2197", "-1,1": "\u2199", "-1,-1": "\u2196" }[`${dx},${dy}`] || "\u2605";
+  ctx.fillStyle = "rgba(255,209,102,0.9)";
+  ctx.font = "bold 16px monospace";
+  ctx.fillText(arrow, px + 3, py + cam.cell / 2 + 1);
+}
+
+function drawThreatChip(r, state, region, cam, ox, oy) {
+  const p = state.player;
+  const threats = threatenedTiles(state, region);
+  if (!threats.has(`${p.x},${p.y}`)) return;
+  let total = 0;
+  let count = 0;
+  const DAMAGING = new Set(["strike", "charge", "lunge", "bolt", "ambush"]);
+  for (const foe of region.foes) {
+    if (!foe.alive || !foe.intent || !DAMAGING.has(foe.intent.kind)) continue;
+    if ((foe.intent.tiles || []).some((t) => t.x === p.x && t.y === p.y)) {
+      total += foe.intent.dmg[1];
+      count++;
+    }
+  }
+  if (!count) return;
+  const { ctx } = r;
+  const { px, py } = cellXY(cam, ox, oy, p.x, p.y);
+  const text = count > 1 ? `-${total} x${count}` : `-${total}`;
+  ctx.font = "bold 11px monospace";
+  const w = ctx.measureText(text).width + 8;
+  const cx = px + cam.cell / 2 - w / 2;
+  ctx.fillStyle = "rgba(120,16,16,0.92)";
+  ctx.fillRect(cx, py - 31, w, 15);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(text, cx + 4, py - 20);
 }
 
 function drawItems(r, state, region, cam, ox, oy) {
@@ -162,6 +242,17 @@ function drawFoes(r, state, region, cam, ox, oy) {
     ctx.font = `bold ${cam.font}px monospace`;
     ctx.fillStyle = def.color;
     ctx.fillText(foeGlyph(foe), px + 3, py + cam.cell / 2 + 1);
+    if (wardedBy(region, foe)) {
+      ctx.strokeStyle = COLORS.gold;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px + 1, py + 1, cam.cell - 2, cam.cell - 2);
+      ctx.lineWidth = 1;
+    }
+    if (foe.kind === "warden") {
+      ctx.fillStyle = COLORS.gold;
+      ctx.font = "bold 11px monospace";
+      ctx.fillText("\u25c7", px + cam.cell - 10, py - 2);
+    }
     const w = cam.cell - 4;
     ctx.fillStyle = "#2b3a52";
     ctx.fillRect(px + 2, py + cam.cell - 5, w, 3);

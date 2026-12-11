@@ -31,9 +31,9 @@ export function findPath(grid, sx, sy, tx, ty, blocked) {
       if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
       if (!isWalkable(grid[ny][nx])) continue;
       if (blocked && blocked(nx, ny) && !(nx === tx && ny === ty)) continue;
-      if (dx !== 0 && dy !== 0) {
-        if (!isWalkable(grid[cur.y][nx]) && !isWalkable(grid[ny][cur.x])) continue;
-      }
+      // No corner-cut guard: playerMove allows diagonal steps onto any
+      // walkable tile, so pathfinding must use the same movement model or
+      // G/O routing stalls on pockets a human can simply walk into.
       const g = cur.g + (dx !== 0 && dy !== 0 ? 1.4 : 1);
       const k = key(nx, ny);
       const prev = seen.get(k);

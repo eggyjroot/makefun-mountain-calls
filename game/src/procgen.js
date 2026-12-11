@@ -154,15 +154,69 @@ export function generateRegion(rng, def, neighbours) {
   const entry = rooms[0] ? { x: rooms[0].cx, y: rooms[0].cy } : floors[0];
   region.entry = entry;
   if (!isWalkable(grid[entry.y][entry.x])) grid[entry.y][entry.x] = TILE.FLOOR;
+  const walkableNeighbours = (t) => {
+    let n = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const g = grid[t.y + dy] && grid[t.y + dy][t.x + dx];
+        if (g && isWalkable(g)) n++;
+      }
+    }
+    return n;
+  };
+  // A gate tile becomes a travel trigger, so through-traffic cannot use
+  // it: it must never be an articulation point of the walkable graph
+  // (removing it must leave every walkable tile reachable from entry,
+  // under the same 8-direction corner-cut movement the game allows).
+  const totalWalkable = () => {
+    let n = 0;
+    for (const row of grid) for (const g of row) if (isWalkable(g)) n++;
+    return n;
+  };
+  const nonArticulation = (t) => {
+    const seen = new Set([`${entry.x},${entry.y}`]);
+    const queue = [entry];
+    while (queue.length) {
+      const c = queue.pop();
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const x = c.x + dx;
+          const y = c.y + dy;
+          if (x === t.x && y === t.y) continue;
+          const g = grid[y] && grid[y][x];
+          if (!g || !isWalkable(g)) continue;
+          if (dx && dy) {
+            const a = grid[c.y] && grid[c.y][x];
+            const b = grid[y] && grid[y][c.x];
+            if (!(a && isWalkable(a)) && !(b && isWalkable(b))) continue;
+          }
+          const key = `${x},${y}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            queue.push({ x, y });
+          }
+        }
+      }
+    }
+    return seen.size >= totalWalkable() - 1;
+  };
   neighbours.forEach((n, i) => {
     const sorted = floors.slice().sort((a, b) => far(b, entry) - far(a, entry));
-    // Spread gates: far from entry and at least 9 tiles from other gates.
-    const spot = sorted.find((t) => region.gates.every((g) => far(g, t) >= 9)) ||
+    // Spread gates: far from entry, at least 9 tiles from other gates,
+    // in open ground (3+ walkable neighbours) and never an articulation
+    // point — a gate in a chokepoint would hijack every crossing step.
+    const spread = (t) => region.gates.every((g) => far(g, t) >= 9);
+    const spot = sorted.find((t) => walkableNeighbours(t) >= 3 && spread(t) && nonArticulation(t)) ||
+      sorted.find((t) => spread(t) && nonArticulation(t)) ||
+      sorted.find((t) => spread(t)) ||
       sorted[Math.min(i * 7, sorted.length - 1)] || floors[floors.length - 1];
     grid[spot.y][spot.x] = TILE.GATE;
-    region.gates.push({ x: spot.x, y: spot.y, to: n.to, shortcut: n.shortcut });
+    region.gates.push({ x: spot.x, y: spot.y, to: n.to, shortcut: n.shortcut, gear: n.gear || null });
   });
-  const mid = floors[Math.floor(floors.length / 2)];
+  const stillFloor = floors.filter((t) => grid[t.y][t.x] === TILE.FLOOR);
+  const mid = stillFloor[Math.floor(stillFloor.length / 2)];
   if (mid) {
     grid[mid.y][mid.x] = TILE.WAYSTONE;
     region.waystone = { x: mid.x, y: mid.y };
@@ -171,12 +225,40 @@ export function generateRegion(rng, def, neighbours) {
     grid[entry.y][entry.x] = TILE.HOME;
     region.home = { x: entry.x, y: entry.y };
   }
-  if (def.biome === "shrine" || def.id === 9) {
-    const s = floors[floors.length - 3];
+  if (def.biome === "shrine" || def.id === 9 || def.id === 3 || def.id === 6) {
+    // Never overwrite a gate tile: a shrine painted over a gate record
+    // makes the gate invisible and the region a soft-lock.
+    const free = floors.filter((t) => grid[t.y][t.x] === TILE.FLOOR);
+    const s = free[free.length - 3] || free[free.length - 1];
     if (s) grid[s.y][s.x] = TILE.SHRINE;
   }
+  paintPocket(grid, rng, def);
   repairConnectivity(grid, entry, rng);
   return region;
+}
+
+// One off-biome pocket per region — a frozen pond in the pines, a bone
+// scree in the wind — so terrain tactics change inside a region, not
+// only between regions.
+const POCKETS = {
+  pines: TILE.ICE, scree: TILE.WATER, icefall: TILE.HIGH, dark: TILE.HIGH,
+  chasm: TILE.SCREE, wind: TILE.SCREE, shrine: TILE.WATER, den: TILE.SCREE,
+  summit: TILE.WIND,
+};
+
+function paintPocket(grid, rng, def) {
+  const glyph = POCKETS[def.biome];
+  if (!glyph) return;
+  const cx = rng.int(6, MAP_W - 7);
+  const cy = rng.int(5, MAP_H - 6);
+  for (let dy = -2; dy <= 2; dy++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      if (Math.abs(dx) + Math.abs(dy) > 3) continue;
+      const x = cx + dx;
+      const y = cy + dy;
+      if (grid[y] && grid[y][x] === TILE.FLOOR && rng.chance(0.8)) grid[y][x] = glyph;
+    }
+  }
 }
 
 // Connectivity repair: scattered trees, boulders and cave pockets can seal
@@ -185,16 +267,22 @@ export function generateRegion(rng, def, neighbours) {
 function reachableSet(grid, entry) {
   // 4-direction BFS: stricter than the game's 8-direction movement, so a
   // repaired map is guaranteed pathable by findPath's corner-cut guard.
+  // Anchor and gate tiles count as walls here: a climber without rope
+  // must still reach every gate, cache and quest site, and no route may
+  // need to step on a gate tile (stepping on one travels) — anchors are
+  // shortcuts and gates are doors, never corridor floor.
   const seen = new Set([`${entry.x},${entry.y}`]);
   const queue = [entry];
   while (queue.length) {
     const cur = queue.shift();
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    // 8-direction: matches the movement model (diagonal steps onto any
+    // walkable tile), so a floor pocket beside a gate counts reachable.
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
       const nx = cur.x + dx;
       const ny = cur.y + dy;
       if (nx < 0 || ny < 0 || nx >= MAP_W || ny >= MAP_H) continue;
       const k = `${nx},${ny}`;
-      if (seen.has(k) || !isWalkable(grid[ny][nx])) continue;
+      if (seen.has(k) || !isWalkable(grid[ny][nx]) || grid[ny][nx] === TILE.ANCHOR || grid[ny][nx] === TILE.GATE) continue;
       seen.add(k);
       queue.push({ x: nx, y: ny });
     }
@@ -203,35 +291,73 @@ function reachableSet(grid, entry) {
 }
 
 function repairConnectivity(grid, entry, rng) {
-  for (let iter = 0; iter < 60; iter++) {
+  for (let iter = 0; iter < 200; iter++) {
     const seen = reachableSet(grid, entry);
     let target = null;
     let bestD = Infinity;
     for (let y = 1; y < MAP_H - 1; y++) {
       for (let x = 1; x < MAP_W - 1; x++) {
-        if (!isWalkable(grid[y][x]) || seen.has(`${x},${y}`)) continue;
+        if (!isWalkable(grid[y][x]) || grid[y][x] === TILE.ANCHOR || seen.has(`${x},${y}`)) continue;
+        // A gate counts reached once any neighbour tile is reachable:
+        // the climber steps onto it from beside, never through it.
+        if (grid[y][x] === TILE.GATE) {
+          let adj = false;
+          for (let dy = -1; dy <= 1 && !adj; dy++) for (let dx = -1; dx <= 1; dx++) if (seen.has(`${x + dx},${y + dy}`)) adj = true;
+          if (adj) continue;
+        }
         const d = Math.abs(x - entry.x) + Math.abs(y - entry.y);
         if (d < bestD) { bestD = d; target = { x, y }; }
       }
     }
     if (!target) return;
-    let from = entry;
-    let fromD = Infinity;
+    // Dijkstra from the reachable set to the target over every tile:
+    // open ground is cheap, carving through walls costs more, and gate
+    // tiles are priced as near-impassable so the carved road goes
+    // around gates instead of through them.
+    const cost = (x, y) => {
+      const g = grid[y][x];
+      if (g === TILE.GATE) return 50;
+      if (isWalkable(g) && g !== TILE.ANCHOR) return 1;
+      return 5;
+    };
+    const dist = new Map();
+    const parent = new Map();
+    const open = [];
     for (const k of seen) {
       const [x, y] = k.split(",").map(Number);
-      const d = Math.abs(x - target.x) + Math.abs(y - target.y);
-      if (d < fromD) { fromD = d; from = { x, y }; }
+      dist.set(k, 0);
+      open.push({ x, y, d: 0 });
     }
-    let x = from.x;
-    let y = from.y;
-    const carve = (cx, cy) => {
-      const g = grid[cy][cx];
-      if (g === TILE.CHASM) grid[cy][cx] = TILE.ANCHOR;
-      else if (!isWalkable(g)) grid[cy][cx] = TILE.FLOOR;
-    };
-    while (x !== target.x) { carve(x, y); x += Math.sign(target.x - x); }
-    while (y !== target.y) { carve(x, y); y += Math.sign(target.y - y); }
-    carve(x, y);
+    let reached = false;
+    while (open.length) {
+      let bi = 0;
+      for (let i = 1; i < open.length; i++) if (open[i].d < open[bi].d) bi = i;
+      const cur = open.splice(bi, 1)[0];
+      if (cur.x === target.x && cur.y === target.y) { reached = true; break; }
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cur.x + dx;
+        const ny = cur.y + dy;
+        if (nx < 1 || ny < 1 || nx >= MAP_W - 1 || ny >= MAP_H - 1) continue;
+        const k = `${nx},${ny}`;
+        const nd = cur.d + cost(nx, ny);
+        if (dist.has(k) && dist.get(k) <= nd) continue;
+        dist.set(k, nd);
+        parent.set(k, `${cur.x},${cur.y}`);
+        open.push({ x: nx, y: ny, d: nd });
+      }
+    }
+    if (!reached) return;
+    let k = `${target.x},${target.y}`;
+    while (k && !seen.has(k)) {
+      const [x, y] = k.split(",").map(Number);
+      const g = grid[y][x];
+      if (g === TILE.GATE) {
+        for (const [bx, by] of [[x + 1, y], [x, y + 1], [x - 1, y], [x, y - 1]]) {
+          if (grid[by] && grid[by][bx] && !isWalkable(grid[by][bx])) grid[by][bx] = TILE.FLOOR;
+        }
+      } else if (g === TILE.CHASM || g === TILE.ANCHOR || !isWalkable(g)) grid[y][x] = TILE.FLOOR;
+      k = parent.get(k);
+    }
   }
 }
 

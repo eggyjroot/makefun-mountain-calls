@@ -2,6 +2,7 @@
 // light, darkness and cover all read honestly on the map.
 
 import { blocksSight } from "./tiles.js";
+import { TUNING } from "./config.js";
 
 const MULT = [
   [1, 0, 0, -1, -1, 0, 0, 1],
@@ -59,6 +60,30 @@ function castLight(grid, cx, cy, row, start, end, radius, xx, xy, yx, yy, visibl
 
 export function sightRadiusFor(state, region) {
   const dark = region.def.hazard === "dark" || state.changes.has("nightfall");
-  if (!dark) return 8;
-  return state.player.gear.has("lantern") ? 7 : 2;
+  if (!dark) return TUNING.sightRadius;
+  return state.player.gear.has("lantern") ? TUNING.lanternSightRadius : TUNING.darkSightRadius;
+}
+
+// Light falls off with distance: 1 at the player's feet, fading to the
+// edge of sight, so the lit area reads as a lantern pool, not a disc.
+export function lightLevel(state, region, x, y) {
+  const radius = sightRadiusFor(state, region);
+  const d = Math.max(Math.abs(x - state.player.x), Math.abs(y - state.player.y));
+  return Math.max(0.25, 1 - (d / (radius + 1)) * 0.75);
+}
+
+// Foes too far to see but close enough to hear: the map marks them with a
+// faint "?" on remembered ground and the panel names the direction, the
+// way Brogue keeps its stealth range honest in the sidebar.
+export function heardFoes(state, region) {
+  const p = state.player;
+  const out = [];
+  for (const foe of region.foes) {
+    if (!foe.alive || foe.buried) continue;
+    const d = Math.max(Math.abs(foe.x - p.x), Math.abs(foe.y - p.y));
+    if (d <= TUNING.hearRadius && !(state.visible && state.visible.has(`${foe.x},${foe.y}`))) {
+      out.push({ foe, dist: d });
+    }
+  }
+  return out.sort((a, b) => a.dist - b.dist);
 }

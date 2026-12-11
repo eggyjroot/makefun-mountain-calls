@@ -1,7 +1,9 @@
 // Input: keyboard turns (arrows, WASD, HJKL + diagonals), encounter
 // number keys, target cycling, examine cursor and click-to-move.
 
-import { playerMove, playerAction, choicesNow, nearestFoe, currentRegion } from "./state.js";
+import { playerMove, playerAction, choicesNow, nearestFoe, currentRegion, retreatStep } from "./state.js";
+import { cycleStance, STANCES } from "./stances.js";
+import { cameraFor } from "./render.js";
 import { findPath } from "./pathfind.js";
 import { foeAt } from "./combat.js";
 
@@ -27,6 +29,7 @@ function handleKey(app, input, ev) {
     if (key === "Enter") app.startRun(state.seed);
     if (key === "n" || key === "N") app.startRun(state.seed + 1);
     if (key === "?") app.screen = "help";
+    if (["1", "2", "3", "4"].includes(key)) app.selectKeepsake(key);
     return;
   }
   if (app.screen === "help") {
@@ -91,6 +94,17 @@ function handleKey(app, input, ev) {
     case "o": case "O":
       app.autoExplore();
       break;
+    case "v": case "V": {
+      const stance = cycleStance(state.player);
+      state.log.add(`Stance: ${STANCES[stance].name} — ${STANCES[stance].text}.`);
+      break;
+    }
+    case "f": case "F":
+      app.act(() => retreatStep(state));
+      break;
+    case "g": case "G":
+      app.goToObjective();
+      break;
     case "x": case "X":
       input.examine = { x: state.player.x, y: state.player.y };
       break;
@@ -130,8 +144,9 @@ function handleClick(app, input, ev) {
   const mx = (ev.clientX - rect.left) * scaleX;
   const my = (ev.clientY - rect.top) * scaleY;
   const region = currentRegion(app.state);
-  const tx = Math.floor((mx - 8) / 20);
-  const ty = Math.floor((my - 50) / 20);
+  const cam = cameraFor(app.renderer, app.state);
+  const tx = cam.camX + Math.floor((mx - 8) / cam.cell);
+  const ty = cam.camY + Math.floor((my - 50) / cam.cell);
   if (tx < 0 || ty < 0 || tx > 45 || ty > 29) return;
   const foe = foeAt(region, tx, ty);
   if (foe) {

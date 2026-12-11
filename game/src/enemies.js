@@ -37,9 +37,14 @@ export const ENEMY_DEFS = {
     habit: "hurls bolts down a telegraphed line; cover breaks them",
     color: "#ffd166", ranged: true,
   },
+  warden: {
+    name: "Cairn Warden", glyph: "W", hp: 12, dmg: [1, 3], speed: 1,
+    habit: "wards foes beside it (-2 dmg taken); shove or stagger it to break the ward",
+    color: "#ffd166", warden: true,
+  },
   beast: {
-    name: "Summit Beast", glyph: "B", hp: 22, dmg: [4, 7], speed: 1,
-    habit: "the quest beast: charges, then bellows foes to its side",
+    name: "Summit Beast", glyph: "B", hp: 20, dmg: [4, 7], speed: 1,
+    habit: "the quest beast: charges; wounded, it bellows wolves to its side — Toll or stagger silences it",
     color: "#ff6b6b", boss: true,
   },
 };
@@ -54,6 +59,10 @@ export function makeFoe(kind, x, y, id) {
     rooted: 0, blinded: 0, staggered: 0,
     buried: !!def.buried,
     alive: true,
+    seenByPlayer: false,
+    bellowCd: 0,
+    summons: 0,
+    summoned: false,
   };
 }
 

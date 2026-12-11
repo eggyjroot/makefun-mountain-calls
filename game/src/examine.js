@@ -4,6 +4,7 @@
 import { ENEMY_DEFS } from "./enemies.js";
 import { terrainTacticalNote } from "./tiles.js";
 import { strikePreview, foeAt } from "./combat.js";
+import { wardedBy } from "./intents.js";
 import { VIEW, COLORS } from "./config.js";
 import { wrapText } from "./render.js";
 
@@ -13,7 +14,8 @@ export function examineText(state, region, x, y) {
   const lines = [];
   if (foe) {
     const def = ENEMY_DEFS[foe.kind];
-    lines.push(`${def.name} — HP ${foe.hp}/${foe.maxHp}${def.armour ? ` · armour ${def.armour} (front)` : ""}`);
+    lines.push(`${def.name} — HP ${foe.hp}/${foe.maxHp}${def.armoured ? " · armoured front (flank or axe)" : ""}${def.warden ? " · wards neighbours" : ""}${def.boss ? " · phase 2 bellows at half HP" : ""}`);
+    if (wardedBy(region, foe)) lines.push("Warded by the Cairn Warden: strikes -2 until the ward breaks.");
     lines.push(def.habit);
     if (foe.intent) lines.push(`Declared: ${foe.intent.label}`);
     const prev = strikePreview(state, region, foe);
@@ -21,7 +23,8 @@ export function examineText(state, region, x, y) {
     lines.push(`Standing on: ${terrainTacticalNote(glyph)}`);
   } else if (glyph) {
     lines.push(terrainTacticalNote(glyph));
-    const threatened = region.foes.some((f) => f.alive && f.intent && f.intent.tiles.some(([tx, ty]) => tx === x && ty === y));
+    if (glyph === "†") lines.push(state.shrinesUsed.has(region.id) ? "Shrine spent for this region." : "Shrine: step on it, then choose — Rest (heal + breath) or Pray (+1 strike damage in this region). Once per region.");
+    const threatened = region.foes.some((f) => f.alive && f.intent && (f.intent.tiles || []).some((t) => t.x === x && t.y === y));
     if (threatened) lines.push("⚠ A declared foe act threatens this tile.");
   }
   return lines;

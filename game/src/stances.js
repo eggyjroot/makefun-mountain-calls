@@ -21,16 +21,27 @@ export const STANCES = {
   },
 };
 
-export function stanceDamageTaken(player, raw) {
+export function stanceDamageTaken(player, raw, onHighGround = false) {
+  // High ground sheds 1 damage before stance math, as the terrain note
+  // has always promised.
+  const base = onHighGround ? Math.max(1, raw - TUNING.highGroundDefence) : raw;
   if (player.stance === "guard") {
     if (player.gear.has("buckler") && !player.bucklerUsed) {
       player.bucklerUsed = true;
       return 0;
     }
-    return Math.max(1, Math.floor(raw * TUNING.guardFactor));
+    return Math.max(1, Math.floor(base * TUNING.guardFactor));
   }
-  if (player.stance === "focus") return raw + 1;
-  return raw;
+  if (player.stance === "focus") return base + 1;
+  return base;
+}
+
+export const STANCE_ORDER = ["balanced", "guard", "focus"];
+
+export function cycleStance(player) {
+  const i = STANCE_ORDER.indexOf(player.stance);
+  player.stance = STANCE_ORDER[(i + 1) % STANCE_ORDER.length];
+  return player.stance;
 }
 
 export function stanceStrikeBonus(player) {

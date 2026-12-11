@@ -29,7 +29,7 @@ function stillConnected(region) {
 export const RETURN_CHANGES = {
   storm: {
     name: "Stormfront",
-    banner: "A stormfront rolls over the pass — wind lanes strengthen and spread",
+    banner: "A stormfront rolls over the pass — wind lanes spread",
     apply(state, region, rng) {
       for (let y = 2; y < region.grid.length - 2; y += rng.int(3, 5)) {
         for (let x = 2; x < region.grid[0].length - 2; x++) {
@@ -83,7 +83,8 @@ export const RETURN_CHANGES = {
     banner: "The beasts are agitated — more of them, and bolder",
     apply(state, region, rng) {
       const kinds = region.def.foes;
-      for (let i = 0; i < 2; i++) {
+      const extra = region.id >= 4 ? 2 : 1;
+      for (let i = 0; i < extra; i++) {
         const floors = [];
         region.grid.forEach((row, y) => row.forEach((g, x) => { if (g === TILE.FLOOR) floors.push({ x, y }); }));
         if (!floors.length) return;

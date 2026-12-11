@@ -92,3 +92,28 @@ export function gearGateLine(id) {
 export function carriedGearList(player) {
   return [...player.gear].map((id) => GEAR_DEFS[id]).filter(Boolean);
 }
+
+// Aus Frost: gear wears with use in two stages. Wear changes the verb
+// itself (duration, bonus, cost) and the previews say so — a worn tool
+// is a decision, not a silent tax. Shrines mend gear.
+export function wearOf(state, gearId) {
+  const uses = (state.gearUses && state.gearUses[gearId]) || 0;
+  return Math.min(2, Math.floor(uses / 4));
+}
+
+export function wearLabel(state, gearId) {
+  const w = wearOf(state, gearId);
+  return w === 2 ? "✕ worn out" : w === 1 ? "~ worn" : "";
+}
+
+export function snareTurns(state) {
+  return (wearOf(state, "rope") >= 1 ? 1 : 2) + (state.vow === "silence" ? 1 : 0);
+}
+
+export function shieldBonus(state) {
+  return wearOf(state, "buckler") >= 1 ? 1 : 2;
+}
+
+export function flashCost(state) {
+  return wearOf(state, "lantern") >= 1 ? 3 : 2;
+}

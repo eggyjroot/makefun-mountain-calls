@@ -1,7 +1,7 @@
 // Enemy behaviour: foes execute the intent they declared — a shove that
 // moves them rewrites where the blow lands, which is the player's lever.
 
-import { ENEMY_DEFS } from "./enemies.js";
+import { ENEMY_DEFS, makeFoe } from "./enemies.js";
 import { isWalkable, tileProps } from "./tiles.js";
 import { findPath } from "./pathfind.js";
 import { foeAt } from "./combat.js";
@@ -11,12 +11,18 @@ export function foeTurn(state, region, foe, rng, log) {
   if (!foe.alive) return;
   const p = state.player;
   const intent = foe.intent;
+  if (foe.bellowCd > 0) foe.bellowCd -= 1;
+  if (foe.summoned) { foe.summoned = false; return; } // grace: never acts the turn it arrives
   if (foe.rooted > 0) { foe.rooted -= 1; return; }
   if (foe.blinded > 0) { foe.blinded -= 1; wander(state, region, foe, rng); return; }
   if (foe.staggered > 0) { foe.staggered -= 1; return; }
   if (!intent) { stalk(state, region, foe, rng); return; }
 
-  if (intent.kind === "strike") {
+  if (intent.kind === "bellow") {
+    bellow(state, region, foe, rng, log);
+  } else if (intent.kind === "ward") {
+    // Holds its ground beside the foes it wards.
+  } else if (intent.kind === "strike") {
     if (adjacent(foe, p)) hitPlayer(state, foe, intent, rng, log);
     else stalk(state, region, foe, rng);
   } else if (intent.kind === "lunge") {
@@ -60,9 +66,36 @@ function canStep(state, region, foe, nx, ny) {
   return true;
 }
 
+function bellow(state, region, foe, rng, log) {
+  foe.bellowCd = state.echo >= 5 ? 2 : 3;
+  foe.summons += 1;
+  const spots = [];
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const nx = foe.x + dx;
+      const ny = foe.y + dy;
+      if (canStep(state, region, foe, nx, ny)) spots.push({ x: nx, y: ny });
+    }
+  }
+  if (!spots.length) {
+    log.push({ kind: "bellowEmpty", foe });
+    return;
+  }
+  const spot = spots[rng.int(0, spots.length - 1)];
+  const wolf = makeFoe("wolf", spot.x, spot.y, `${foe.id}-wolf${foe.summons}`);
+  wolf.summoned = true;
+  wolf.seenByPlayer = true;
+  region.foes.push(wolf);
+  foe.staggered = 1; // the punish window: bellowing leaves it winded
+  log.push({ kind: "bellow", foe, wolf });
+  state.fx.push({ kind: "dmgNum", x: spot.x, y: spot.y, text: "w!", color: "#ff6b6b", t: 0 });
+}
+
 function hitPlayer(state, foe, intent, rng, log) {
   const raw = rng.int(intent.dmg[0], intent.dmg[1]);
-  const taken = stanceDamageTaken(state.player, raw);
+  const onHigh = tileProps(state.regions[state.regionIdx].grid[state.player.y][state.player.x]).high;
+  const taken = stanceDamageTaken(state.player, raw, onHigh);
   state.player.hp -= taken;
   log.push({ kind: "hurt", foe, dmg: taken, raw, guarded: taken < raw });
   state.fx.push({ kind: "dmgNum", x: state.player.x, y: state.player.y, text: `-${taken}`, color: "#ff6b6b", t: 0 });

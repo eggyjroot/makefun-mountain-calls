@@ -26,12 +26,18 @@ export const TUNING = {
   flankBonus: 2,
   focusMultiplier: 1.6,
   guardFactor: 0.5,
+  highGroundDefence: 1,
   shoveDamage: 1,
   hazardFallDamage: 6,
-  rationHeal: 10,
-  sightRadius: 9,
-  darkSightRadius: 2,
-  lanternSightRadius: 7,
+  rationHeal: 12,
+  startRations: 2,
+  startStones: 2,
+  shrineHeal: 6,
+  sightRadius: 10,
+  darkSightRadius: 3,
+  lanternSightRadius: 9,
+  hearRadius: 12,
+  wardReduction: 2,
 };
 
 export const COLORS = {

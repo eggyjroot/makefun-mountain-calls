@@ -11,6 +11,7 @@ import { streamRng } from "./rng.js";
 export function buildShot(name, seed) {
   const state = newGame(seed);
   if (name === "cover") coverScene(state);
+  else if (name === "boss") bossScene(state);
   else if (name === "return") returnScene(state);
   else if (name === "outcome") outcomeScene(state);
   else if (name === "map") mapScene(state);
@@ -35,6 +36,7 @@ function markSeen(region) {
 }
 
 function coverScene(state) {
+  state.turn = 137;
   state.clueRead = true;
   state.player.gear = new Set(["crampons", "buckler", "axe", "lantern"]);
   state.stats.gearFound = 4;
@@ -55,19 +57,90 @@ function coverScene(state) {
   let goatY = high.y - 3;
   while (goatY > 1 && region.grid[goatY][high.x] === TILE.WALL) goatY--;
   const wolf = makeFoe("wolf", wolfSpot.x, wolfSpot.y, "shot-wolf");
-  wolf.hp = 5;
+  wolf.hp = 15;
   wolf.facing = { dx: 1, dy: 0 };
+  wolf.seenByPlayer = true;
   const goat = makeFoe("goat", high.x, goatY, "shot-goat");
   goat.facing = { dx: 0, dy: 1 };
-  region.foes.push(wolf, goat);
+  goat.seenByPlayer = true;
+  // A Cairn Warden stands by the wolf: its ward ring and the -2 preview
+  // teach the break-the-ward decision in the same frame.
+  const wardenSpot = { x: wolfSpot.x + 1, y: wolfSpot.y };
+  if (region.grid[wardenSpot.y][wardenSpot.x] === TILE.WALL) region.grid[wardenSpot.y][wardenSpot.x] = TILE.FLOOR;
+  const warden = makeFoe("warden", wardenSpot.x, wardenSpot.y, "shot-warden");
+  warden.seenByPlayer = true;
+  // A bat beyond sight but within hearing: the violet "?" on remembered
+  // ground, and the panel's Heard line, show the sound layer.
+  const batSpot = findTile(region, [TILE.FLOOR, TILE.ICE], { x: high.x - 11, y: high.y + 4 });
+  const bat = batSpot ? makeFoe("bat", batSpot.x, batSpot.y, "shot-bat") : null;
+  region.foes.push(wolf, goat, warden, ...(bat ? [bat] : []));
+  // A shrine west of the fight: the rest decision, visible in frame.
+  const shrineSpot = findTile(region, [TILE.FLOOR], { x: high.x - 3, y: high.y + 2 });
+  if (shrineSpot) region.grid[shrineSpot.y][shrineSpot.x] = TILE.SHRINE;
   state.log.lines = [];
   state.log.add("Region 3/9 — The Icefall. High ground under your boots (+2).", "quest");
   state.log.add("You strike the Pass Wolf for 4 (high ground). It will strike back 2–4.", "hit");
   state.log.add("The Crag Goat will CHARGE south — leave the lane, shove the wolf, or brace.", "warn");
+  state.log.add("A Cairn Warden wards the wolf (-2). Break the ward, or strike through it.", "warn");
+  state.echo = 3;
+  state.vow = "stone";
+  state.gearUses = { buckler: 4 };
+  state.log.add("Echo 3/5 — the pass is listening. A toll now brings a patrol wolf.", "warn");
   state.fx.push({ kind: "dmgNum", x: wolf.x, y: wolf.y, text: "-4", color: "#ffd166", t: 1 });
 }
 
+function bossScene(state) {
+  state.turn = 386;
+  state.clueRead = true;
+  state.quest = { type: "beast", name: "the Summit Beast", region: 9, done: false };
+  state.clue.text = "Seek Summit Gate (Region 9). The Beast bellows when wounded \u2014 the shrine bell silences it.";
+  state.player.gear = new Set(["crampons", "buckler", "lantern", "rope", "axe", "cloak", "bell"]);
+  state.stats.gearFound = 7;
+  state.keepsake = "charm";
+  travelTo(state, 9);
+  const region = currentRegion(state);
+  markSeen(region);
+  region.foes = [];
+  // An open pocket, so the bellow's ring of threatened tiles reads.
+  let spot = null;
+  let bestScore = -Infinity;
+  region.grid.forEach((row, y) => row.forEach((g, x) => {
+    if (g !== TILE.FLOOR && g !== TILE.HIGH && g !== TILE.ICE) return;
+    let open = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const gg = region.grid[y + dy] && region.grid[y + dy][x + dx];
+      if (gg && gg !== TILE.WALL) open++;
+    }
+    const score = open * 10 - (Math.abs(x - 20) + Math.abs(y - 14));
+    if (score > bestScore) { bestScore = score; spot = { x, y }; }
+  }));
+  state.player.x = spot.x;
+  state.player.y = spot.y;
+  region.grid[spot.y][spot.x] = TILE.ICE;
+  state.player.hp = 14;
+  state.player.stamina = 9;
+  state.player.stance = "balanced";
+  const beastSpot = { x: spot.x + 1, y: spot.y };
+  if (region.grid[beastSpot.y][beastSpot.x] === TILE.WALL) region.grid[beastSpot.y][beastSpot.x] = TILE.FLOOR;
+  const beast = makeFoe("beast", beastSpot.x, beastSpot.y, "shot-beast");
+  beast.hp = 8; // phase two: the bellow wind-up is declared
+  beast.facing = { dx: -1, dy: 0 };
+  beast.seenByPlayer = true;
+  const wardenSpot = { x: beastSpot.x + 1, y: beastSpot.y - 1 };
+  if (region.grid[wardenSpot.y][wardenSpot.x] === TILE.WALL) region.grid[wardenSpot.y][wardenSpot.x] = TILE.FLOOR;
+  const warden = makeFoe("warden", wardenSpot.x, wardenSpot.y, "shot-boss-warden");
+  warden.seenByPlayer = true;
+  region.foes.push(beast, warden);
+  state.log.lines = [];
+  state.log.add("Region 9/9 — Summit Gate. The Beast is wounded and gathering breath.", "quest");
+  state.log.add("It will BELLOW — a wolf answers. Toll the bell, snare it, or slip away.", "warn");
+  state.log.add("The Cairn Warden's ward blunts your strikes (-2). Break it first?", "warn");
+  state.log.add("Uncut ice underfoot — Cut Steps would make footing the Beast cannot slide you on.", "gear");
+  state.fx.push({ kind: "dmgNum", x: beast.x, y: beast.y, text: "-5", color: "#ffd166", t: 1 });
+}
+
 function returnScene(state) {
+  state.turn = 455;
   state.clueRead = true;
   state.player.gear = new Set(["crampons", "buckler", "lantern", "rope", "axe", "cloak"]);
   state.stats.gearFound = 6;
@@ -100,9 +173,13 @@ function outcomeScene(state) {
   state.quest.done = true;
   state.returning = true;
   applyReturnChanges(state, streamRng(state.seed, "return"));
-  state.won = true;
+  state.won = false;
+  state.dead = true;
+  state.deathCause = "Cairn Warden";
+  state.regionIdx = 8;
   state.phase = "outcome";
-  state.player.hp = 9;
+  state.player.hp = 0;
+  state.keepsake = "charm";
 }
 
 function mapScene(state) {

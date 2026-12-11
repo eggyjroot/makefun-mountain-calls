@@ -60,7 +60,9 @@ function drawTopBar(r, state) {
 
 export function cameraFor(r, state) {
   const zoom = ZOOM_LEVELS[r.zoomIdx];
-  const cols = Math.floor(920 / zoom.cell);
+  // Map viewport follows the panel edge; cell/font sizes are unchanged,
+  // so the spatial telegraph keeps its scale (ungguli-2 K3 guard).
+  const cols = Math.floor((VIEW.panelX - 16) / zoom.cell);
   const rows = Math.floor(600 / zoom.cell);
   let camX = Math.max(0, Math.min(MAP_W - cols, state.player.x - Math.floor(cols / 2)));
   let camY = Math.max(0, Math.min(MAP_H - rows, state.player.y - Math.floor(rows / 2)));
@@ -212,13 +214,15 @@ function drawThreatChip(r, state, region, cam, ox, oy) {
   const { ctx } = r;
   const { px, py } = cellXY(cam, ox, oy, p.x, p.y);
   const text = count > 1 ? `-${total} x${count}` : `-${total}`;
-  ctx.font = "bold 11px monospace";
-  const w = ctx.measureText(text).width + 8;
+  ctx.font = "bold 13px monospace";
+  const w = ctx.measureText(text).width + 10;
   const cx = px + cam.cell / 2 - w / 2;
-  ctx.fillStyle = "rgba(120,16,16,0.92)";
-  ctx.fillRect(cx, py - 31, w, 15);
+  ctx.fillStyle = "rgba(140,18,18,0.95)";
+  ctx.fillRect(cx, py - 34, w, 18);
+  ctx.strokeStyle = "#ff8a8a";
+  ctx.strokeRect(cx, py - 34, w, 18);
   ctx.fillStyle = "#ffffff";
-  ctx.fillText(text, cx + 4, py - 20);
+  ctx.fillText(text, cx + 5, py - 21);
 }
 
 function drawItems(r, state, region, cam, ox, oy) {
@@ -250,7 +254,7 @@ function drawFoes(r, state, region, cam, ox, oy) {
     }
     if (foe.kind === "warden") {
       ctx.fillStyle = COLORS.gold;
-      ctx.font = "bold 11px monospace";
+      ctx.font = "bold 13px monospace";
       ctx.fillText("\u25c7", px + cam.cell - 10, py - 2);
     }
     const w = cam.cell - 4;
@@ -260,13 +264,13 @@ function drawFoes(r, state, region, cam, ox, oy) {
     ctx.fillRect(px + 2, py + cam.cell - 5, Math.max(1, (w * foe.hp) / foe.maxHp), 3);
     if (foe.intent && (foe.intent.kind === "charge" || foe.intent.kind === "lunge" || foe.intent.kind === "bolt")) {
       ctx.fillStyle = COLORS.amber;
-      ctx.font = "bold 13px monospace";
+      ctx.font = "bold 15px monospace";
       const arrow = arrowFor(foe.intent.dx, foe.intent.dy);
       ctx.fillText(arrow, px + 4, py - 2);
     }
     if (foe.intent && foe.intent.kind === "strike") {
       ctx.fillStyle = COLORS.red;
-      ctx.font = "bold 12px monospace";
+      ctx.font = "bold 14px monospace";
       ctx.fillText("!", px + cam.cell - 8, py - 2);
     }
   }
@@ -306,7 +310,7 @@ function drawSnow(r, state, cam, ox, oy) {
   ctx.font = "10px monospace";
   const t = r.frame;
   for (let i = 0; i < 26; i++) {
-    const x = ox + ((i * 173 + t * (1 + (i % 3))) % 900);
+    const x = ox + ((i * 173 + t * (1 + (i % 3))) % (VIEW.panelX - 24));
     const y = oy + ((i * 97 + t * 2) % 590);
     ctx.fillText(i % 4 === 0 ? "*" : "·", x, y);
   }
@@ -315,15 +319,21 @@ function drawSnow(r, state, cam, ox, oy) {
 function drawLogStrip(r, state) {
   const { ctx } = r;
   const y0 = 652;
+  const logW = VIEW.panelX - 8;
   ctx.fillStyle = COLORS.panelBg;
-  ctx.fillRect(0, y0, 932, VIEW.height - y0);
+  ctx.fillRect(0, y0, logW, VIEW.height - y0);
   ctx.strokeStyle = COLORS.panelLine;
-  ctx.strokeRect(0, y0, 932, VIEW.height - y0);
+  ctx.strokeRect(0, y0, logW, VIEW.height - y0);
   ctx.font = "15px monospace";
   const lines = state.log.recent(6);
   lines.forEach((line, i) => {
     ctx.fillStyle = line.kind === "hurt" ? COLORS.red : line.kind === "quest" ? COLORS.gold : line.kind === "clue" ? COLORS.teal : line.kind === "warn" ? COLORS.amber : line.kind === "gear" ? COLORS.green : COLORS.ink;
-    ctx.fillText(truncate(line.text, 108), 14, y0 + 26 + i * 20);
+    // Fit by measured pixels so a long narration line can never spill
+    // under the wider panel.
+    let text = line.text;
+    while (text.length > 8 && ctx.measureText(text).width > logW - 28) text = text.slice(0, -2);
+    if (text !== line.text) text = text.trimEnd() + "…";
+    ctx.fillText(text, 14, y0 + 26 + i * 20);
   });
 }
 

@@ -84,7 +84,7 @@ export function drawHelp(r) {
   ctx.fillStyle = COLORS.gold;
   ctx.font = "bold 30px monospace";
   ctx.fillText("HOW TO CLIMB", 80, 80);
-  ctx.font = "16px monospace";
+  ctx.font = "15px monospace";
   ctx.fillStyle = COLORS.ink;
   const lines = [
     "You are @. Nine seeded regions climb to the Summit Gate.",
@@ -119,12 +119,19 @@ export function drawHelp(r) {
     "Finish the quest and the PASS CHANGES for the way home.",
     "Reach the Trailhead home (⌂) alive to win. Death ends the run.",
     "",
+    "LEGEND — W warden · B beast · g goat · r rat · w wolf · § waystone",
+    "? heard foe · = ice · ^ high ground · > wind · O boulder · $ cache",
+    "+ gate · x rubble · ‡ rope anchor · † shrine · ~ meltwater",
+    "◆ changed tile · ⌂ home · ★ tactical edge · red tiles = charge lane",
+    "During an encounter the side panel shows a one-line legend naming",
+    "only what is on screen; this screen always holds the full legend.",
+    "",
     "Press ? or ESC to return.",
   ];
-  let y = 130;
+  let y = 118;
   for (const line of lines) {
     ctx.fillText(line, 80, y);
-    y += 26;
+    y += 16;
   }
 }
 

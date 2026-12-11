@@ -6,8 +6,8 @@ export const VIEW = {
   height: 800,
   mapCols: 46,
   mapRows: 30,
-  panelX: 940,
-  panelW: 340,
+  panelX: 860,
+  panelW: 420,
   topBarH: 44,
 };
 

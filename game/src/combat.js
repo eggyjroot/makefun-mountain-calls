@@ -140,12 +140,12 @@ export function encounterChoices(state, region) {
   // this region. Foes still act either way.
   if (tileProps(region.grid[p.y][p.x]).shrine && !state.shrinesUsed.has(region.id)) {
     if (!state.vow) {
-      ranked.push({ rank: 5, label: "Swear the Vow of Silence", detail: "snare +1 turn, slips free — the bell must never toll", action: "vowSilence", foe: null });
-      ranked.push({ rank: 6, label: "Swear the Vow of Stone", detail: "shoves drive +1 tile — you may never retreat (F)", action: "vowStone", foe: null });
-      ranked.push({ rank: 7, label: "Swear the Vow of Wind", detail: "thin air cannot burn breath — shrines will not rest you", action: "vowWind", foe: null });
+      ranked.push({ rank: 5, label: "Swear the Vow of Silence", detail: "snare +1 · slips free · bell forbidden", action: "vowSilence", foe: null });
+      ranked.push({ rank: 6, label: "Swear the Vow of Stone", detail: "shove +1 tile · never retreat (F)", action: "vowStone", foe: null });
+      ranked.push({ rank: 7, label: "Swear the Vow of Wind", detail: "breath safe · shrines won't rest you", action: "vowWind", foe: null });
     } else {
       if (state.vow !== "wind") ranked.push({ rank: 5, label: "Rest at the shrine", detail: `+${shrineHealFor(state)} HP, breath restored, echo fades`, action: "shrineRest", foe: null });
-      ranked.push({ rank: 6, label: "Pray for a blessing", detail: "+1 strike damage while in this region, breath +4", action: "shrinePray", foe: null });
+      ranked.push({ rank: 6, label: "Pray for a blessing", detail: "+1 strike here · breath +4", action: "shrinePray", foe: null });
     }
     if (state.vow && ["rope", "lantern", "buckler", "axe"].some((g) => wearOf(state, g) >= 1)) {
       ranked.push({ rank: 7, label: "Mend your gear", detail: "repair all worn gear (no heal, no blessing)", action: "shrineMend", foe: null });
@@ -207,7 +207,7 @@ export function encounterChoices(state, region) {
       if (d < nd) { nd = d; nearest = foe; }
     }
     if (nearest && nd <= 7) {
-      add(10, `Advance on ${ENEMY_DEFS[nearest.kind].name}`, "close the distance (its declared act still lands)", "advance", nearest);
+      add(10, `Advance on ${ENEMY_DEFS[nearest.kind].name}`, "close in · its declared act still lands", "advance", nearest);
       if (p.stones > 0) add(20, `Throw stone at ${ENEMY_DEFS[nearest.kind].name}`, "2 dmg, staggers it \u2014 cancels a wind-up", "throw", nearest);
       add(30, "Guard", "halve the next hit, regain stamina", "guard", null);
     }
